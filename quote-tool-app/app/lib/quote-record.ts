@@ -320,6 +320,18 @@ export type QuoteTermsSection = {
 
 export type QuoteSectionA = QuoteSectionState & {
   mode: SectionAMode;
+  // The two sets of line items already live in poolRows and perKitRows.
+  // Save only the inactive plan's accompanying customer copy and usage settings.
+  inactivePlan?: {
+    mode: SectionAMode;
+    title: string;
+    introText?: string;
+    explanatoryParagraphs?: string[];
+    dataPlanDetails: string;
+    overageOptIn: QuoteOrderProcessing["overageOptIn"];
+    overage: ProcessingRate;
+    pricingClauses: Array<{ index: number; text: string }>;
+  };
   title: string;
   introText?: string;
   explanatoryParagraphs?: string[];

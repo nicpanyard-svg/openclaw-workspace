@@ -4,6 +4,7 @@ import { isSoftwareLine } from "./quote-software";
 import { resolveOverageTerms } from "./overage-terms";
 import { isManagedServiceTerm, resolveQuotePricingTerms } from "./quote-pricing-terms";
 import { hasStarlinkService } from "./starlink-service";
+import { servicePlanWarning } from "./service-plan";
 
 function text(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
@@ -116,6 +117,8 @@ export function getCustomerQuoteContent(quote: QuoteRecord) {
     if (!settings.postLeaseTerms) warnings.push("Pricing after the equipment lease is to be confirmed.");
   }
   if (hasStarlinkService(quote)) {
+    const planWarning = servicePlanWarning(quote, "proposal");
+    if (planWarning) warnings.push(planWarning);
     const overages = resolveOverageTerms(quote);
     if (overages.decision === "pending") warnings.push("The overage election has not been confirmed.");
     if (overages.decision === "yes" && (overages.amount === null || !overages.basis || overages.conflict || overages.planMismatch)) warnings.push("Opted-in overage pricing has not been specified.");

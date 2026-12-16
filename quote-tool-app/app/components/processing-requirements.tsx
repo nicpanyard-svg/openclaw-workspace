@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Check, Pencil } from "lucide-react";
 import { applyMajorProjectToQuote } from "../lib/major-project";
 import type { ProcessingRequirements, QuoteRecord } from "../lib/quote-record";
 import { getOrderProcessing } from "../lib/order-processing";
+import { selectServicePlan } from "../lib/service-plan";
 import { getIncludedEquipmentRows } from "../lib/proposal-commercial-summary";
 import { prefillStarlinkRates, requiredProcessingRates, normalizeProcessingRequirements } from "../lib/processing-requirements";
 import { getQuoteSetupSteps, type QuoteSetupStepId } from "../lib/quote-setup";
@@ -31,7 +32,13 @@ export function ProcessingRequirementsForm({ quote: source, onChange, onEditItem
   const body = useRef<HTMLDivElement>(null);
   const current = steps[active];
   const rows = quote.sections.sectionB.enabled ? getIncludedEquipmentRows(quote) : [];
-  const update = (patch: Partial<ProcessingRequirements>) => onChange(draft => { draft.orderProcessing = { ...getOrderProcessing(draft), requirements: { ...normalizeProcessingRequirements(draft.orderProcessing?.requirements), ...patch } }; return draft; });
+  const update = (patch: Partial<ProcessingRequirements>) => onChange(draft => {
+    draft.orderProcessing = { ...getOrderProcessing(draft), requirements: { ...normalizeProcessingRequirements(draft.orderProcessing?.requirements), ...patch } };
+    if (draft.metadata.workflowMode === "quick_quote" && patch.pricingStructure && patch.pricingStructure !== "pending") {
+      return selectServicePlan(draft, patch.pricingStructure === "pool" ? "pool" : "per_kit");
+    }
+    return draft;
+  });
   const updateOrder = (patch: Partial<NonNullable<QuoteRecord["orderProcessing"]>>) => onChange(draft => { draft.orderProcessing = { ...getOrderProcessing(draft), ...patch }; return draft; });
   const go = (index: number) => {
     setActive(index); setAttempted(false);

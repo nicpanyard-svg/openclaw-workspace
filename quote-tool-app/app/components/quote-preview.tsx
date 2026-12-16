@@ -33,6 +33,8 @@ import { browserSaveError, createIndexedDbRecoveryStore, quoteContentKey, readRe
 import { getCustomerQuoteContent } from "@/app/lib/proposal-customer-content";
 import { buildOrderProcessingText, getOrderProcessing } from "@/app/lib/order-processing";
 import { setOveragePrice } from "@/app/lib/overage-terms";
+import { isDataAllowance, selectServicePlan, servicePlanWarning } from "@/app/lib/service-plan";
+import { OveragePricingFields } from "./overage-pricing-fields";
 import { assembleFinalProposalPdf } from "@/app/lib/proposal-spec-pdf-assembly";
 import { buildProposalPdfFileName } from "@/app/lib/proposal-file-name";
 import "./quote-editor.css";
@@ -1991,6 +1993,7 @@ export default function QuotePreview() {
   const majorProjectState = ensureMajorProjectState(quote).majorProject;
   const activeMajorOption = getActiveMajorProjectOption(ensureMajorProjectState(quote));
   const activeSectionARows = quote.sections.sectionA.mode === "pool" ? quote.sections.sectionA.poolRows : quote.sections.sectionA.perKitRows;
+  const planWarning = servicePlanWarning(quote);
 
   const recurringMonthlyTotal = useMemo(() => getRecurringMonthlyTotal(quote), [quote]);
   const pricingCompleteness = useMemo(() => getQuotePricingSummary(quote), [quote]);
@@ -2467,7 +2470,8 @@ export default function QuotePreview() {
     [currencyCode, firstImportedMajorProjectCost, majorProjectImportedMarginPercent],
   );
   const editorNeedsAttention = useMemo(() => {
-    const items: { message: string; tab: "customer" | "items" | "pricing" | "documents" | "review" }[] = getCustomerQuoteContent(quote).warnings.map((message) => ({ message, tab: "documents" }));
+    const planIssue = servicePlanWarning(quote, "proposal");
+    const items: { message: string; tab: "customer" | "items" | "pricing" | "documents" | "review" }[] = getCustomerQuoteContent(quote).warnings.map((message) => ({ message, tab: message === planIssue ? "items" : "documents" }));
     items.push(...getQuotePricingSummary(quote).issues.map(issue => ({ message: issue.message, tab: "items" as const })));
     if (!finalReviewConfirmed(quote)) items.push({ message: "Confirm the final quote details.", tab: "review" });
     items.push(...missingProcessingRequirements(quote).map(message => ({ message, tab: "customer" as const })));
@@ -4989,7 +4993,26 @@ export default function QuotePreview() {
   <SectionToggle label="Field services" enabled={quote.sections.sectionC.enabled} onChange={(next) => updateQuote((draft) => { draft.sections.sectionC.enabled = next; return draft; })} />
 </div>}
               {!isMajorProject && quote.sections.sectionA.enabled && <section className="builder-panel">
-  <div className="rq-section-heading"><h2>Monthly services</h2><div className="rq-segmented" aria-label="Service pricing mode">{(["pool", "per_kit"] as const).map((mode) => <button key={mode} type="button" aria-pressed={quote.sections.sectionA.mode === mode} onClick={() => updateQuote((draft) => { draft.sections.sectionA.mode = mode; return draft; })}>{mode === "pool" ? "Pool" : "Per kit"}</button>)}</div></div>
+  <div className="rq-section-heading"><h2>Monthly services</h2></div>
+  <div className="rq-plan-switch" role="group" aria-label="Service pricing mode">
+    {(["pool", "per_kit"] as const).map(mode => {
+      const section = quote.sections.sectionA;
+      const selected = section.mode === mode;
+      const rows = mode === "pool" ? section.poolRows : section.perKitRows;
+      const configured = rows.some(row => !row.optional && isDataAllowance(row));
+      const total = selected ? recurringMonthlyTotal : getRecurringMonthlyTotal({
+        ...quote, sections: { ...quote.sections, sectionA: { ...section, mode } },
+      });
+      return <button key={mode} type="button" aria-pressed={selected}
+        onClick={() => updateQuote(draft => selectServicePlan(draft, mode))}>
+        <strong>{mode === "pool" ? "Shared pool" : "Data blocks"}</strong>
+        <span>{mode === "pool" ? "Shared allowance · overages per GB" : "Per terminal · overages per 50 GB block"}</span>
+        <b>{configured ? formatCurrency(total, currencyCode) + " / month" : "Choose allowance"}</b>
+      </button>;
+    })}
+  </div>
+  <p className="rq-plan-help">Only the selected plan appears on the quote. Each plan keeps its own rates and notes. Equipment and setup stay the same.</p>
+  {planWarning && <p className="rq-setup-error" role="alert">{planWarning}</p>}
   <div className="rq-add-row"><label className="builder-field"><span className="sr-only">Add monthly service</span><select defaultValue="" onChange={(event) => { if (event.target.value) { addSectionARowFromCatalog(event.target.value); event.target.value = ""; } }}><option value="">Add monthly service...</option>{filteredSectionACatalog.map((item) => <option key={item.id} value={item.id}>{item.label} / {formatCurrency(item.defaultUnitPrice, currencyCode)}</option>)}</select></label></div>
   <QuoteLineTable label="Monthly service line items" rows={activeSectionARows.map((row, index) => ({
     id: row.id, accessibleName: row.description || `Service ${index + 1}`,
@@ -5003,10 +5026,28 @@ export default function QuotePreview() {
     actions: <RowActions totalRows={activeSectionARows.length} rowNumber={index + 1} onMoveUp={() => moveActiveSectionARow(row.id, -1)} onMoveDown={() => moveActiveSectionARow(row.id, 1)} onMoveTo={(position) => moveActiveSectionAToPosition(row.id, position)} onDuplicate={() => duplicateActiveSectionARow(row.id)} onRemove={() => removeActiveSectionARow(row.id)} />,
     details: <div className="rq-detail-fields"><label className="builder-field"><span>Unit label</span><input value={row.unitLabel ?? ""} disabled={row.rowType === "support"} onChange={(event) => updateActiveSectionARow(row.id, "unitLabel", event.target.value)} /></label>{row.rowType === "support" && <label className="builder-field"><span>Support details</span><textarea rows={3} value={(row.includedText ?? []).join("\n")} onChange={(event) => updateActiveSectionARow(row.id, "includedText", event.target.value)} /></label>}</div>,
   }))} />
+  <details className="rq-disclosure" key={quote.sections.sectionA.mode}>
+    <summary>Data allowance and overages · {quote.sections.sectionA.mode === "pool" ? "per GB" : "per 50 GB block"}</summary>
+    <label className="builder-field"><span>Data allocation shown on proposal</span>
+      <input value={quote.orderProcessing?.dataPlanDetails ?? ""}
+        placeholder={quote.sections.sectionA.mode === "pool" ? "Example: 1 TB shared across all sites" : "Example: 50 GB per site"}
+        onChange={event => { const dataPlanDetails = event.target.value; updateQuote(draft => {
+          draft.orderProcessing = { ...getOrderProcessing(draft), dataPlanDetails };
+          return draft;
+        }); }} />
+    </label>
+    <OveragePricingFields quote={quote} onChange={updateQuote} />
+  </details>
   <details className="rq-disclosure"><summary>Custom data and section details</summary>
     <div className="rq-detail-fields"><label className="builder-field"><span>Data amount</span><input type="number" min="0" step="0.1" value={dataQuickAddValue} onChange={(event) => setDataQuickAddValue(event.target.value)} /></label><label className="builder-field"><span>Data unit</span><select value={dataQuickAddUnit} onChange={(event) => setDataQuickAddUnit(event.target.value as DataQuickAddUnit)}><option value="GB">GB</option><option value="TB">TB</option></select></label><button type="button" className="rq-button" onClick={() => addCustomDataRow()}><Plus size={16} aria-hidden="true" />Add data</button></div>
     <div className="rq-detail-fields"><label className="builder-field"><span>Section title</span><input value={quote.sections.sectionA.title} onChange={(event) => updateQuote((draft) => { draft.sections.sectionA.title = event.target.value; return draft; })} /></label><label className="builder-field"><span>Service term (months)</span><input type="number" min="1" value={quote.sections.sectionA.termMonths} onChange={(event) => updateQuote((draft) => { draft.sections.sectionA.termMonths = parseNumber(event.target.value); return draft; })} /></label></div>
     <label className="builder-field"><span>Section introduction</span><textarea rows={2} value={quote.sections.sectionA.introText ?? ""} onChange={(event) => updateQuote((draft) => { draft.sections.sectionA.introText = event.target.value; return draft; })} /></label>
+    <label className="builder-field"><span>Plan notes on proposal</span><textarea rows={2}
+      value={(quote.sections.sectionA.explanatoryParagraphs ?? []).join("\n")}
+      onChange={event => { const notes = event.target.value.split("\n"); updateQuote(draft => {
+        draft.sections.sectionA.explanatoryParagraphs = notes;
+        return draft;
+      }); }} /></label>
   </details>
 </section>}
 {!isMajorProject && quote.sections.sectionB.enabled && <section className="builder-panel">
