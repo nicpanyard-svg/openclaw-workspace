@@ -1,7 +1,8 @@
 // Only the fingerprint belongs in source control. The reviewed rates are loaded
 // from a file in the rep's browser, never from the public application bundle.
 export const rateVersion = "2026-12-01";
-const fingerprint = "00326b562fa22880a0108c3aecc91575e05f7808c5f04170ad825ef4f37f487c";
+const previousKey = "inet-sales-playbook:00326b562fa22880a0108c3aecc91575e05f7808c5f04170ad825ef4f37f487c";
+const fingerprint = "532bd99e912d2e52e1503244db6d0bfee38efedce34a8112101bfc7c9d461f73";
 const storageKey = "inet-sales-playbook:" + fingerprint;
 export type Band = { id: string; label: string; min: number; max: number; key: string };
 export type Kit = "Mini" | "Standard V4" | "Performance Gen 3";
@@ -9,22 +10,29 @@ export type PracticeRow = {
   k: string; name: string; q: number; r: number | null; cycle: "month" | "once" | "annual"; opt: boolean;
 };
 export type PracticeCase = {
-  code: string; name: string; ask: string; build: string; trap: string; scope: string; answer: string; quiz: string;
+  account?: string; over?: number | null; group?: string; code: string; name: string; ask: string; build: string; trap: string; scope: string; answer: string; quiz: string;
   rows: PracticeRow[]; count: number; hold: boolean; usage: string; mode: string;
 };
 export type PrivateRates = {
   version: string; bands: Band[]; support: Record<Kit, number[]>; mapping: Record<string, string>;
   fixed: Record<string, number>; cases: PracticeCase[]; validThrough?: string;
 };
+// Templates are read-only. Practice and customer drafts always get their own rows.
+export function lockTemplates<T extends object>(source:T):T {
+  for (const value of Object.values(source)) {
+    if (value && typeof value === "object") lockTemplates(value);
+  }
+  return Object.freeze(source);
+}
 let current: PrivateRates | null = null;
 let lastRaw: string | null = null;
 export function loadRates() {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(storageKey);
+    const raw = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(previousKey);
     if (raw === lastRaw) return current;
     const data = raw && JSON.parse(raw);
-    current = data?.version === rateVersion && Array.isArray(data.bands) && Array.isArray(data.cases) ? data as PrivateRates : null;
+    current = data?.version === rateVersion && Array.isArray(data.bands) && Array.isArray(data.cases) ? lockTemplates(data as PrivateRates) : null;
     lastRaw = raw;
     return current;
   } catch { return null; }
@@ -41,6 +49,7 @@ export async function installRates(file: Blob) {
 }
 export function removeRates() {
   window.localStorage.removeItem(storageKey);
+  window.localStorage.removeItem(previousKey);
   current = null;
   lastRaw = null;
 }

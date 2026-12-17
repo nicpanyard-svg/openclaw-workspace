@@ -1,10 +1,11 @@
 "use client";
 
-import { SalesPlaybook } from "./sales-playbook";
+import { ReviewQueue } from "./sales-playbook";
+import { TemplateLibrary } from "./template-library";
 import { RAPIDQUOTE_DEPLOYMENT_KEY } from "../lib/app-environment";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Eye, FileText, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
+import { BookOpen, Check, Copy, Eye, FileText, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
 import { useAuth } from "./auth-shell";
 import { QuoteMasterExport } from "./quote-master-export";
 import { QuoteBackupControls } from "./quote-backup-controls";
@@ -53,7 +54,7 @@ function QuoteActions({ proposal, onCopy, onDelete }: { proposal: SavedProposalR
   </div>;
 }
 
-export function QuoteWorkspace() {
+export function QuoteWorkspace({ library = false }: {library?:boolean} = {}) {
   const { user } = useAuth();
   const [store, setStore] = useState<ProposalStoreData | null>(null);
   const [search, setSearch] = useState("");
@@ -153,10 +154,14 @@ export function QuoteWorkspace() {
       setNotice("Quote deleted.");
     } catch { setNotice("Unable to delete this quote. Reload Workspace and try again."); }
   };
+  if (library && RAPIDQUOTE_DEPLOYMENT_KEY === "inet") {
+    if (storageError) return <p role="alert">{storageError}</p>;
+    return store ? <TemplateLibrary store={store} /> : <p role="status">Opening sample quotes…</p>;
+  }
   return <main className="qw-workspace">
     {copySource && <QuoteCopyDialog key={copySource.id} quote={copySource.quote} onCancel={() => setCopySource(null)} onConfirm={confirmCopy} />}
-    <header className="qw-heading"><div><h1>Quotes</h1><p>{store?.proposals.length ?? 0} saved quotes <span className="qw-storage">Saved in this browser</span></p></div><div className="qw-heading-actions"><Link className="qw-button" href="/new?mode=new&entry=major-project"><Plus size={16} />Major Project</Link><Link className="qw-button qw-primary" href="/new?mode=new"><Plus size={16} />Quick Quote</Link></div></header>
-    {store && RAPIDQUOTE_DEPLOYMENT_KEY === "inet" && <SalesPlaybook proposals={visible} />}
+    <header className="qw-heading"><div><h1>Quotes</h1><p>{store?.proposals.length ?? 0} saved quotes <span className="qw-storage">Saved in this browser</span></p></div><div className="qw-heading-actions">{RAPIDQUOTE_DEPLOYMENT_KEY === "inet" && <Link className="qw-button qw-library" href="/workspace/playbook"><BookOpen size={17} />Sales Playbook</Link>}<Link className="qw-button" href="/new?mode=new&entry=major-project"><Plus size={16} />Major Project</Link><Link className="qw-button qw-primary" href="/new?mode=new"><Plus size={16} />Quick Quote</Link></div></header>
+    {store && RAPIDQUOTE_DEPLOYMENT_KEY === "inet" && <ReviewQueue proposals={visible} />}
     {store && !storageError && <QuoteBackupControls store={store} onRestored={setStore} />}
     <div className="qw-filters">
       <label className="qw-search"><Search size={18} /><input type="search" placeholder="Search customer, quote, or number" aria-label="Search quotes" value={search} onChange={(event) => filter(() => setSearch(event.target.value))} /></label>

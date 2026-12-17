@@ -11,35 +11,39 @@ export function emptyQuote(q: QuoteRecord) {
   return canUsePlaybook(q) && q.metadata.quoteType === "purchase" && !q.internal.playbook &&
     !a.perKitRows.length && !a.poolRows.length && !a.inactivePlan && !b.lineItems.length && !c.lineItems.length;
 }
-export function startPlaybook(q: QuoteRecord, sample: PracticeCase, rates: PrivateRates) {
-  if (!emptyQuote(q) || sample.hold) throw new Error("Use a blank purchase and a fully priced template.");
+export function startPlaybook(q: QuoteRecord, sample: PracticeCase, rates: PrivateRates, mode: "priced" | "review" | "sample" = "priced") {
+  if (!emptyQuote(q) || (sample.hold && mode === "priced")) throw new Error("Use a blank purchase and a fully priced template.");
   const draft = structuredClone(q);
-  if (sample.mode === "blocks") selectServicePlan(draft, "per_kit");
+  const pool = sample.mode === "pool";
+  if (pool || sample.mode === "blocks") selectServicePlan(draft, pool ? "pool" : "per_kit");
   const {sectionA:a,sectionB:b,sectionC:c} = draft.sections;
   // A customer draft never inherits a practice concession, account, notes or usage consent.
-  draft.internal.playbook = { code: sample.code, active: sample.count, deployments: sample.rows.find(r=>r.k === "setup")?.q ?? 0, approval: false, rateVersion: rates.version };
+  draft.internal.playbook = { reviewOnly: sample.hold, code: sample.code, active: sample.count, deployments: sample.rows.find(r=>r.k === "setup")?.q ?? 0, approval: false, rateVersion: rates.version };
   for (const row of sample.rows) {
     const band = rates.bands.find(band => band.id === rates.mapping[row.k]);
-    const value = band ? band.max / 100 : kits[row.k] ? supportRate(kits[row.k], sample.count, rates) : rates.fixed[row.k] / 100;
+    const pending = row.r == null;
+    if (pending && !sample.hold) throw new Error("Price missing in a priced template.");
+    const value = pending ? 0 : band ? (mode === "sample" ? row.r! : band.max) / 100 : kits[row.k] ? supportRate(kits[row.k], sample.count, rates) : rates.fixed[row.k] / 100;
     if (!Number.isFinite(value)) throw new Error("Missing template price.");
     const common = {
       id: crypto.randomUUID(), quantity: row.q, optional: row.opt, unitPrice: value,
-      priceStatus: value === 0 ? "included" as const : "confirmed" as const,
-      ...(band ? {inetRateKey: band.key} : {inetFixedKey: row.k}),
+      priceStatus: pending ? "tbd" as const : value === 0 ? "included" as const : "confirmed" as const,
+      ...(pending ? {} : band ? {inetRateKey: band.key} : {inetFixedKey: row.k}),
     };
     const totalPrice = Math.round(row.q * value * 100) / 100;
     if (row.cycle === "month") {
-      a.perKitRows.push({...common, description: row.name, monthlyRate: value, totalMonthlyRate: totalPrice,
-        rowType: row.k.endsWith("tac") ? "terminal_fee" : "service", unitLabel: row.k.endsWith("0") ? "block" : row.k === "sl" ? "site" : "terminal"});
-    } else if (row.k === "mini") {
+      const items = pool ? a.poolRows : a.perKitRows;
+      items.push({...common, description: row.name, monthlyRate: value, totalMonthlyRate: totalPrice,
+        rowType: row.k.endsWith("tac") ? "terminal_fee" : "service", unitLabel: pool && pending && /allowance/i.test(row.name) ? "pool" : row.k.endsWith("0") ? "block" : row.k === "sl" ? "site" : "terminal"});
+    } else if (["mini","standard","performance"].includes(row.k) || (pending && /equipment|kit|hardware/i.test(row.name))) {
       b.lineItems.push({...common, itemName: row.name, sourceType: "custom", totalPrice});
     } else {
-      c.lineItems.push({...common, description: row.name, sourceType: "custom", totalPrice, lineType: "service"});
+      c.lineItems.push({...common, description: row.name, sourceType: "custom", totalPrice, lineType: "service", billing: {cadence: row.cycle === "annual" ? "annual" : "one_time"}});
     }
   }
-  a.enabled = a.perKitRows.length > 0;
+  a.enabled = a.perKitRows.length + a.poolRows.length > 0;
   if (a.enabled) {
-    a.mode = "per_kit";
+    a.mode = pool ? "pool" : "per_kit";
     a.title = "Monthly services";
     a.introText = "";
     a.computed.monthlyRecurringTotal = getRecurringMonthlyTotal(draft);

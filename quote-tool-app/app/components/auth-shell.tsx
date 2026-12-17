@@ -6,7 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { RAPIDQUOTE_DEPLOYMENT_BRANDING, RAPIDQUOTE_DEPLOYMENT_EMAIL_DOMAIN } from "@/app/lib/app-environment";
+import { RAPIDQUOTE_DEPLOYMENT_BRANDING, RAPIDQUOTE_DEPLOYMENT_EMAIL_DOMAIN, RAPIDQUOTE_DEPLOYMENT_KEY } from "@/app/lib/app-environment";
 import {
   ACCESS_AUDIT_STORAGE_KEY,
   ACCESS_REQUESTS_STORAGE_KEY,
@@ -542,6 +542,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
           <nav className="app-shell-nav" aria-label="Workspace navigation">
             <Link href="/">Start</Link>
             <Link href="/workspace">Workspace</Link>
+            {RAPIDQUOTE_DEPLOYMENT_KEY === "inet" && <Link href="/workspace/playbook">Playbook</Link>}
             <Link href="/new?mode=new">Builder</Link>
             <Link href="/proposal">Preview</Link>
             <Link href="/access">Access {user.canManageUsers ? `(${pendingAccessCount})` : ""}</Link>

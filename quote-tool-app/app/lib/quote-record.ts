@@ -249,7 +249,7 @@ export type QuoteMetadata = {
 };
 
 export type QuoteInternalMeta = {
-  playbook?: { code: string; active: number; deployments: number; approval: boolean; rateVersion: string };
+  playbook?: { reviewOnly?: boolean; code: string; active: number; deployments: number; approval: boolean; rateVersion: string };
   quoteId: string;
   quoteStatus: QuoteStatus;
   internalNotes?: string;

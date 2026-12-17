@@ -282,6 +282,7 @@ export function createProposalCopy(params: {
       },
       internal: {
         ...sourceQuote.internal,
+        playbook: sourceQuote.internal.playbook ? { ...sourceQuote.internal.playbook, approval: false } : undefined,
         quoteId: id,
         quoteStatus: "draft",
         crmOwnerLabel: owner.name,

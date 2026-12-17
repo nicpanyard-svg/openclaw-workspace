@@ -58,6 +58,7 @@ export function topUpBand(q: QuoteRecord) {
 }
 
 export function playbookProblem(q: QuoteRecord) {
+  if (q.internal.playbook?.reviewOnly) return "Pricing review draft. Confirm missing rates before creating an offer.";
   if (typeof window === "undefined") return null;
   const plan=q.internal.playbook;
   const {sectionA:a,sectionB:b,sectionC:c}=q.sections;
@@ -88,6 +89,16 @@ export function playbookProblem(q: QuoteRecord) {
     const terminals=sum(included.filter(r=>r.rowType==="terminal_fee"));
     if (terminals!==sum(included.filter(r=>r.rowType==="service" && r.inetRateKey)) ||
       terminals!==sum(included.filter(r=>kits[r.inetFixedKey ?? ""])) || terminals>plan.active) return "Reconcile active units, access, data and support.";
+    const hardware=b.enabled?b.lineItems:[];
+    const fees=c.enabled?c.lineItems:[];
+    if (fees.filter(r=>r.inetFixedKey==="act" && !r.optional).reduce((n,r)=>n+r.quantity,0)>terminals) return "Check activation quantity against active lines.";
+    for (const [key,freight] of [["mini","freight"],["standard","freightStandard"],["performance","freightPerformance"]]) {
+      for (const optional of [false,true]) {
+        const kitsOrdered=hardware.filter(r=>r.inetFixedKey===key && !!r.optional===optional).reduce((n,r)=>n+r.quantity,0);
+        const inbound=fees.filter(r=>r.inetFixedKey===freight && !!r.optional===optional).reduce((n,r)=>n+r.quantity,0);
+        if (kitsOrdered!==inbound) return "Match inbound freight to the corresponding equipment, including optional spares.";
+      }
+    }
     if (plan.deployments && !included.some(r=>r.inetFixedKey==="sl")) return "Check the SecureLynk subscription quantity.";
     if (plan.deployments && (!c.enabled || c.lineItems.filter(r=>r.inetFixedKey==="setup" && !r.optional).reduce((n,r)=>n+r.quantity,0)!==plan.deployments)) return "Review the deployment setup quantity.";
   }
