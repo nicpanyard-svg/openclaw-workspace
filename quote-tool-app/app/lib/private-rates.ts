@@ -1,8 +1,11 @@
+import { playbookIndex } from "./playbook-index";
+
 // Only the fingerprint belongs in source control. The reviewed rates are loaded
 // from a file in the rep's browser, never from the public application bundle.
 export const rateVersion = "2026-12-01";
 const previousKey = "inet-sales-playbook:00326b562fa22880a0108c3aecc91575e05f7808c5f04170ad825ef4f37f487c";
-const fingerprint = "532bd99e912d2e52e1503244db6d0bfee38efedce34a8112101bfc7c9d461f73";
+const legacyKey = "inet-sales-playbook:532bd99e912d2e52e1503244db6d0bfee38efedce34a8112101bfc7c9d461f73";
+const fingerprint = "3dc6468f3e629ea4e22219a54c33b6318b16dbd5b2b69cac33433573bb7c90a9";
 const storageKey = "inet-sales-playbook:" + fingerprint;
 export type Band = { id: string; label: string; min: number; max: number; key: string };
 export type Kit = "Mini" | "Standard V4" | "Performance Gen 3";
@@ -24,15 +27,22 @@ export function lockTemplates<T extends object>(source:T):T {
   }
   return Object.freeze(source);
 }
+// A browser can still have a full earlier edition. Keep the current IDs and
+// their order even if the stored file has retired samples or a different order.
+export function publishedCases(cases: PracticeCase[]): PracticeCase[] {
+  const byCode = new Map(cases.map(item => [item.code, item]));
+  return playbookIndex.flatMap(([id]) => byCode.get(id) ?? []);
+}
+
 let current: PrivateRates | null = null;
 let lastRaw: string | null = null;
 export function loadRates() {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(previousKey);
+    const raw = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyKey) ?? window.localStorage.getItem(previousKey);
     if (raw === lastRaw) return current;
     const data = raw && JSON.parse(raw);
-    current = data?.version === rateVersion && Array.isArray(data.bands) && Array.isArray(data.cases) ? lockTemplates(data as PrivateRates) : null;
+    current = data?.version === rateVersion && Array.isArray(data.bands) && Array.isArray(data.cases) ? lockTemplates<PrivateRates>({ ...data, cases: publishedCases(data.cases) }) : null;
     lastRaw = raw;
     return current;
   } catch { return null; }
@@ -49,6 +59,7 @@ export async function installRates(file: Blob) {
 }
 export function removeRates() {
   window.localStorage.removeItem(storageKey);
+  window.localStorage.removeItem(legacyKey);
   window.localStorage.removeItem(previousKey);
   current = null;
   lastRaw = null;

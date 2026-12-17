@@ -20,7 +20,7 @@ const library="/workspace/playbook";
 const sampleLink=(code:string)=>library+"?sample="+encodeURIComponent(code);
 const money=(n:number)=>n.toLocaleString("en-US",{style:"currency",currency:"USD"});
 const tabs=["All","Start here","Data plans","SecureLynk","Equipment","Changes","Needs pricing"];
-const sets=[[],[1,2,3,4,5,6],[1,2,4,5,6,7,8,9,10,11,12,13,14,15,16,17,22,23,24,25,26,29],[3,6,16,18,21,23],[1,6,13,16,19,21,23,26,28,29,30],[2,3,4,5,10,13,14,17,18,20,21,22],[]];
+const sets=[[],[1,3,4,5,6],[1,4,5,6,7,8,10,11,12,13,14,15,16,17,22,23,24,25,26,29],[3,6,16,18,21,23],[1,6,13,16,19,21,23,26,28,29,30],[3,4,5,10,13,14,17,18,20,21,22],[]];
 
 function accountChoices(store:ProposalStoreData) {
   const saved=deserializeCustomerProfiles(localStorage.getItem(CUSTOMER_PROFILE_STORE_KEY) ?? localStorage.getItem(CUSTOMER_PROFILE_STORE_FALLBACK_KEY)).filter(p=>p.id!=="customer_nick_training_demo" && !p.id.startsWith("quote_playbook_"));
@@ -189,8 +189,9 @@ export function TemplateLibrary({store}:{store:ProposalStoreData}) {
   const code=params.get("sample");
   const selected=rates?.cases.find(item=>item.code===code);
   const copy=params.get("copy")==="1";
-  const results=playbookIndex.map(([id,title,question],index)=>({id,title,question,item:rates?.cases[index],index}))
-    .filter(({id,title,question,item,index})=>(tab===0 || (tab===6 ? index>=22 : sets[tab].includes(index+1))) &&
+  const byCode=new Map(rates?.cases.map(item=>[item.code,item]));
+  const results=playbookIndex.map(([id,title,question])=>({id,title,question,item:byCode.get(id),number:Number(id.slice(3))}))
+    .filter(({id,title,question,item,number})=>(tab===0 || (tab===6 ? number>=23 : sets[tab].includes(number))) &&
     [id,title,question,item?.name,item?.account,item?.scope,...(item?.rows.map(r=>r.name) ?? [])].join(" ").toLowerCase().includes(term.toLowerCase().trim()));
   if (rates && selected) return <OpenSample key={selected.code} store={store} item={selected} rates={rates} initialCopy={copy}/>;
   if (rates && combining && chosen.length>1) return <CombineView store={store} rates={rates} codes={chosen} back={()=>setCombining(false)}/>;
@@ -198,7 +199,8 @@ export function TemplateLibrary({store}:{store:ProposalStoreData}) {
     <Link href="/workspace" className="tpl-return"><ArrowLeft size={16}/> Quotes</Link>
     <div className="tpl-flex"><div><div className="tpl-eyebrow"><BookOpen size={15}/> Sales Playbook</div><h1>Sample quotes</h1></div>
       {rates && <span className="tpl-status"><LockKeyhole size={14}/> Read-only originals</span>}</div>
-    <p>Open a quote to see the customer view, or copy it directly to a new draft. Only the new draft goes into Quotes.</p>
+    {code && rates && !selected && <p className="tpl-warning">This sample is unavailable. Choose another quote below.</p>}
+    <p>All prices are in USD. Open a sample to practice or copy it to a new customer draft. Only the draft goes into Quotes.</p>
     {(!rates || !rates.fixed.standard) && <div className="tpl-setup">
       <strong>{rates?"Update pricing to enable all three terminal choices":"Set up pricing once in this browser"}</strong>
       <p>Choose <b>02 - Private pricing.json</b> from the extracted playbook folder to open and copy priced examples. Your saved quotes stay separate.</p>
@@ -214,11 +216,11 @@ export function TemplateLibrary({store}:{store:ProposalStoreData}) {
     <div className="tpl-meta"><b>{results.length} {results.length===1?"sample":"samples"}</b>{rates && <span>Draft rates · {rates.version} · USD</span>}</div>
     {!results.length && <div className="tpl-setup"><p>No sample matches your search.</p><button className="tpl-btn" onClick={()=>{setTerm("");setTab(0);}}>Show all quotes</button></div>}
     {rates && <div className="tpl-combine-bar"><span>{chosen.length ? chosen.length+" selected" : "Select two or more compatible samples to combine."}</span>{chosen.length>0 && <button className="tpl-btn" onClick={()=>setChosen([])}>Clear selection</button>}<button className="tpl-btn tpl-primary" disabled={chosen.length<2} onClick={()=>{setCombining(true);window.scrollTo(0,0);}}>Combine samples</button></div>}
-    <div className="tpl-grid">{results.map(({id,title,question,item,index})=>{
+    <div className="tpl-grid">{results.map(({id,title,question,item,number})=>{
       const estimate=(cycle:string)=>money((item?.rows.reduce((n,r)=>n+(r.opt || r.cycle!==cycle ? 0 : r.q*(r.r ?? 0)),0) ?? 0)/100);
       return <article key={id} className="tpl-card" data-chosen={chosen.includes(id)}>
         <div className="tpl-flex"><label className="tpl-eyebrow">{item && !item.hold && item.mode!=="change" ? <input type="checkbox" aria-label={"Select "+id+" to combine"} checked={chosen.includes(id)} onChange={()=>setChosen(list=>list.includes(id)?list.filter(k=>k!==id):[...list,id])}/> : <FileText size={15}/>}{id}</label>
-        {index<6 ? <span className="tpl-start">Start here</span> : index>=22 ? <span className="tpl-hold">Needs pricing</span> : null}</div>
+        {number<=6 ? <span className="tpl-start">Start here</span> : number>=23 ? <span className="tpl-hold">Needs pricing</span> : null}</div>
         <h2>{item ? <Link href={sampleLink(id)}>{item.name}</Link> : title}</h2>
         <p>{item?.scope ?? question}</p>
         {item && <>{item.hold ? <div className="tpl-review">Internal review only · totals withheld</div> :
@@ -282,7 +284,7 @@ function CombineView({store,rates,codes,back}:{store:ProposalStoreData;rates:Pri
         </div>
         {error && <p role="alert">{error}</p>}
         {combined && <>
-          <p className="tpl-info"><b>{combined.lines}</b> active lines in this quote · <b>{combined.devices}</b> purchased terminals · <b>{combined.activations}</b> activations · <b>{combined.subscriptions}</b> SecureLynk subscriptions · <b>{combined.setups}</b> setups
+          <p className="tpl-info"><b>{combined.lines}</b> active lines in this quote · <b>{combined.devices}</b> purchased terminals · <b>{combined.activations}</b> activations · <b>{combined.subscriptions}</b> SecureLynk subscriptions · <b>{combined.setups}</b> {combined.setups===1?"setup":"setups"}
             {combined.lines>0 && <><br/>Support tier based on {combined.item.count} active terminals across the account.</>}
           </p>
           {combined.dataSources>1 && <p className="tpl-warning">Each service sample adds separate active lines. If they cover the same terminals, remove one service sample before copying.</p>}

@@ -1,10 +1,20 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {copyToCustomer, sampleQuote} from "./playbook-templates";
-import {lockTemplates, type PrivateRates} from "./private-rates";
+import {lockTemplates, publishedCases, type PrivateRates} from "./private-rates";
 import {createCustomerProfileFromQuote} from "./customer-profiles";
 import {getQuotePricingSummary} from "./quote-price-status";
 import type {ProposalStoreData} from "./proposal-store";
+
+test("the USD library keeps published IDs in order across earlier and incomplete editions",()=>{
+  const sample = rates.cases[0];
+  const legacy = ["PB-30","PB-09","PB-10","PB-03","PB-02","PB-01"].map(code=>({...sample,code,name:"Example "+code}));
+  const current = publishedCases(legacy);
+  assert.deepEqual(current.map(c=>c.code),["PB-01","PB-03","PB-10","PB-30"]);
+  assert.equal(current[1].name,"Example PB-03");
+  assert.equal(legacy.length,6);
+  assert.deepEqual(publishedCases(current),current);
+});
 
 const owner={id:"rep",name:"Test Rep",email:"rep@example.com"};
 const store:ProposalStoreData={currentUser:owner,users:[owner],proposals:[]};

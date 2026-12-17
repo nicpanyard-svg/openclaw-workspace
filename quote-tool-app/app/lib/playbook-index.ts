@@ -1,13 +1,11 @@
 export const playbookIndex = [
   ["PB-01","New Mini at one site","Is the terminal new, and how much data does the pump send in a busy month?"],
-  ["PB-02","Activate an owned Standard","Has this kit ever been activated, and can the customer provide its serial number?"],
   ["PB-03","SecureLynk on existing internet","Who manages the site network and will provide the existing internet connection?"],
   ["PB-04","Transfer eight active Minis","Are all eight lines active and released for transfer by the current provider?"],
   ["PB-05","Performance fleet renewal","Does every site need 500 GB, and are these the only active terminals on the account?"],
   ["PB-06","Four Standard sites with SecureLynk","Will all four sites share one deployment scope and cutover plan?"],
   ["PB-07","Two usage groups","Which two sites generate the largest transfers, and do the other eight ever spike?"],
   ["PB-08","Data negotiation on small sites","Would a change to the data charge alone address the budget concern?"],
-  ["PB-09","Volume negotiation","Is the buyer comparing the same data allowance, support and overage terms?"],
   ["PB-10","Renewal with no top-ups","Who decides what should happen when a line reaches 50 GB?"],
   ["PB-11","Global Business at 50 GB","Where will each terminal operate, for how long, and has service eligibility been confirmed?"],
   ["PB-12","Global Business at 500 GB","Which terminals carry large uploads and which destinations have been cleared?"],
