@@ -23,7 +23,9 @@ export type AuthUser = {
   canManageUsers: boolean;
 };
 
-export type DirectoryUserRecord = AuthUser & { password: string };
+// A null password is verified by the pilot sign-in service. Never give such
+// records a browser default or expose the server verifier to the directory.
+export type DirectoryUserRecord = AuthUser & { password: string | null };
 
 export type AuthSession = {
   user: AuthUser;
@@ -160,7 +162,7 @@ const seededUsersByDeployment: Record<typeof RAPIDQUOTE_DEPLOYMENT_KEY, Director
       status: "active",
       initials: "XT",
       canManageUsers: false,
-      password: "RapidQuote!29",
+      password: null,
     },
     {
       id: "michael-lam",
@@ -313,7 +315,7 @@ export function normalizeDirectoryUser(user: DirectoryUserRecord): DirectoryUser
     email: user.email.trim().toLowerCase(),
     initials: user.initials || buildInitials(user.name),
     canManageUsers: user.role === "admin",
-    password: user.password || DEFAULT_PASSWORD,
+    password: user.password === null ? null : user.password || DEFAULT_PASSWORD,
   };
 }
 
@@ -364,7 +366,14 @@ export function deserializeDirectoryUsers(value: string | null | undefined): Dir
 
     const mergedByEmail = new Map(seededUsers.map((user) => [user.email.trim().toLowerCase(), normalizeDirectoryUser(user)]));
     for (const user of normalized) {
-      mergedByEmail.set(user.email.trim().toLowerCase(), user);
+      const seed = mergedByEmail.get(user.email);
+      // Earlier versions copied demo credentials into every browser. Keep a
+      // personally changed password only where the recovery flow was completed.
+      if (seed?.password === null && user.password !== null &&
+          !getPasswordResetRecords().some(reset => reset.email === user.email && reset.usedAt)) {
+        user.password = null;
+      }
+      mergedByEmail.set(user.email, user);
     }
 
     return Array.from(mergedByEmail.values());
@@ -545,7 +554,7 @@ export function authenticateWithPassword(email: string, password: string): SignI
   const normalizedPassword = password.trim();
   const match = getDirectoryUserRecords().find((user) => user.email.toLowerCase() === normalizedEmail);
 
-  if (!match || match.password !== normalizedPassword) {
+  if (!match || !match.password || match.password !== normalizedPassword) {
     return {
       ok: false,
       error: "Email or password did not match. Please try again, reset your password, or request access if your account has not been provisioned yet.",

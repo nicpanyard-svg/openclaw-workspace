@@ -27,6 +27,7 @@ import {
   deserializeAuthSession,
   deserializeDirectoryUsers,
   deserializePasswordResets,
+  getDirectoryUserRecords,
   getSeededAccessRequests,
   inferRoleFromRequest,
   isPasswordResetExpired,
@@ -75,7 +76,7 @@ type AuthContextValue = {
   accessRequests: AccessRequestRecord[];
   directoryUsers: AuthUser[];
   accessAudit: AccessAuditRecord[];
-  signIn: (email: string, password: string) => { ok: boolean; error?: string };
+  signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => void;
   submitAccessRequest: (request: AccessRequestRecord) => void;
   decideAccessRequest: (requestId: string, status: AccessRequestStatus, notes: string) => { ok: boolean; error?: string };
@@ -262,8 +263,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     accessRequests,
     directoryUsers: toSafeUsers(directoryRecords),
     accessAudit,
-    signIn(email: string, password: string) {
-      const result = authenticateWithPassword(email, password);
+    async signIn(email: string, password: string) {
+      const normalized = email.trim().toLowerCase();
+      const known = getDirectoryUserRecords().find(user => user.email === normalized);
+      let result = authenticateWithPassword(normalized, password);
+      if (!result.ok && RAPIDQUOTE_DEPLOYMENT_KEY === "inet" && canSelfServeSignUp(normalized) &&
+          /^RQ-[a-zA-Z0-9_-]{32}$/.test(password.trim()) &&
+          (!known || (known.password === null && known.status === "active" && known.role === "sales"))) {
+        try {
+          const response = await fetch("/api/sales-login", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({email: normalized, password: password.trim()}),
+            cache: "no-store", redirect: "error",
+          });
+          if (response.ok) {
+            const {user} = await response.json() as {user: AuthUser};
+            const users = getDirectoryUserRecords();
+            const existing = users.find(u => u.email === normalized || u.id === user.id);
+            if (user.email !== normalized || user.role !== "sales" || user.status !== "active" ||
+                user.canManageUsers || (existing && (existing.id !== user.id || existing.email !== normalized ||
+                  existing.status !== "active" || existing.role !== "sales" || existing.password !== null))) {
+              return { ok: false, error: "This profile needs a RapidQuote administrator to review it." };
+            }
+            if (!existing) persistDirectory([...users, {...user, password: null}]);
+            result = {ok: true, session: buildSession(user)};
+          }
+        } catch {
+          return {ok: false, error: "Could not reach RapidQuote sign-in. Please try again."};
+        }
+      }
       if (!result.ok || !result.session) {
         return { ok: false, error: result.error };
       }
@@ -428,6 +456,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: "That account is not active yet. Ask a RapidQuote admin to activate it before resetting the password." };
       }
 
+      if (existing.password === null) {
+        return {ok: false, error: "Contact your RapidQuote administrator for a new Sales sign-in password."};
+      }
       const nextReset = buildPasswordResetRecord(normalizedEmail);
       const nextResets = [
         nextReset,
@@ -465,6 +496,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { ok: false, error: "That account is no longer in the RapidQuote directory. Request access or contact an admin." };
       }
 
+      if (target.password === null) {
+        return {ok: false, error: "Contact your RapidQuote administrator for a new Sales sign-in password."};
+      }
       const nextUsers = directoryRecords.map((record) => record.email === resetRecord.email
         ? normalizeDirectoryUser({
             ...record,
