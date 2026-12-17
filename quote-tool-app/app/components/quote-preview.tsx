@@ -51,6 +51,9 @@ import {
   deserializeQuoteRecord,
   persistQuoteRecord,
 } from "@/app/lib/proposal-state";
+import { PlaybookBuilder } from "./sales-playbook";
+import { InetDiscount } from "./inet-discount";
+import { getBands, bandFor, canUsePlaybook, playbookCatalog, setNetRate } from "../lib/inet-playbook";
 import { equipmentCatalog, sectionACatalog } from "@/app/lib/catalog";
 import {
   buildExecutiveSummaryRenderBlocks,
@@ -1144,10 +1147,18 @@ function createEquipmentRowFromCatalog(catalogId: string): EquipmentPricingRow |
   };
 }
 
-function createSectionARowFromCatalog(catalogId: string, mode: "pool" | "per_kit"): PoolPricingRow | PerKitPricingRow | null {
-  const item = sectionACatalog.find((entry) => entry.id === catalogId);
+function createSectionARowFromCatalog(catalogId: string, mode: "pool" | "per_kit", guided: boolean): PoolPricingRow | PerKitPricingRow | null {
+  const catalog = guided ? playbookCatalog(sectionACatalog, mode === "pool") : sectionACatalog;
+  const item = catalog.find((entry) => entry.id === catalogId);
   if (!item) return null;
 
+  const band = guided && getBands().find(b => b.id === item.id);
+  if (band) return {
+    id: crypto.randomUUID(), inetRateKey: band.key, description: item.label,
+    rowType: item.id.endsWith("fee") ? "terminal_fee" : "service",
+    quantity: 1, unitLabel: item.unitLabel, unitPrice: band.max / 100, monthlyRate: band.max / 100,
+    totalMonthlyRate: band.max / 100, priceStatus: "confirmed", optional: false,
+  };
   if (item.id === "support-included") {
     return {
       id: `a_${catalogId}_${Date.now()}`,
@@ -2388,14 +2399,16 @@ export default function QuotePreview() {
     }
   }, [bundleCoverageCount, hasBundleStepContent, hasComponentsStepContent, isMajorProject, majorProjectEditorTab, majorProjectUsesDirectComponentPath]);
 
+  const guided = canUsePlaybook(quote);
   const filteredSectionACatalog = useMemo(() => {
-    return sectionACatalog.filter((item) => {
+    const catalog = guided ? playbookCatalog(sectionACatalog, quote.sections.sectionA.mode === "pool") : sectionACatalog;
+    return catalog.filter((item) => {
       if (quote.sections.sectionA.mode === "pool") {
         return item.category !== "Per Kit Data";
       }
       return item.category !== "Pool Plan" && item.category !== "Pool Overage";
     });
-  }, [quote.sections.sectionA.mode]);
+  }, [guided, quote.sections.sectionA.mode]);
 
   const suggestedAccessories = useMemo(() => {
     const selectedTerminalTypes = Array.from(new Set(quote.sections.sectionB.lineItems.map((row) => row.terminalType).filter(Boolean))) as string[];
@@ -4056,6 +4069,7 @@ export default function QuotePreview() {
 
       if (field === "optional") row.optional = Boolean(value);
       const textValue = String(value);
+      if (field === "inetDiscount" && !setNetRate(row, textValue)) return draft;
       if (field === "description") row.description = textValue;
       if (field === "quantity") row.quantity = textValue === "" ? null : parseNumber(textValue);
       if (field === "unitPrice" || field === "monthlyRate") {
@@ -4076,7 +4090,7 @@ export default function QuotePreview() {
   };
 
   const addSectionARowFromCatalog = (catalogId: string) => {
-    const row = createSectionARowFromCatalog(catalogId, quote.sections.sectionA.mode);
+    const row = createSectionARowFromCatalog(catalogId, quote.sections.sectionA.mode, guided);
     if (!row) return;
 
     updateQuote((draft) => {
@@ -4738,7 +4752,7 @@ export default function QuotePreview() {
         </div>
       </header>
       <div className="rq-editor-container">
-        <QuoteRecoveryPanel recovery={recovery} />
+        <QuoteRecoveryPanel recovery={recovery} quote={quote} />
         <nav className="rq-editor-nav" aria-label="Quote sections">
           {([
             { key: "customer", label: "Customer", icon: UserRound },
@@ -4987,6 +5001,7 @@ export default function QuotePreview() {
   <button type="button" className="rq-button rq-library-action" onClick={() => setExperiencePanel("products")}><Package size={16} aria-hidden="true" />Product library</button>
   <button type="button" className="rq-button rq-button-quiet" onClick={() => setEditorTab("pricing")}>{isLeaseQuote ? `Lease / ${selectedLeaseTerm} months` : "Purchase"}<ChevronDown size={14} aria-hidden="true" /></button>
 </div>
+{guided && <PlaybookBuilder quote={quote} update={updateQuote} />}
 {!isMajorProject && <div className="rq-section-switches" aria-label="Included sections">
   <SectionToggle label="Monthly services" enabled={quote.sections.sectionA.enabled} onChange={(next) => updateQuote((draft) => { draft.sections.sectionA.enabled = next; return draft; })} />
   <SectionToggle label="Hardware" enabled={quote.sections.sectionB.enabled} onChange={(next) => updateQuote((draft) => { draft.sections.sectionB.enabled = next; return draft; })} />
@@ -5014,13 +5029,15 @@ export default function QuotePreview() {
   <p className="rq-plan-help">Only the selected plan appears on the quote. Each plan keeps its own rates and notes. Equipment and setup stay the same.</p>
   {planWarning && <p className="rq-setup-error" role="alert">{planWarning}</p>}
   <div className="rq-add-row"><label className="builder-field"><span className="sr-only">Add monthly service</span><select defaultValue="" onChange={(event) => { if (event.target.value) { addSectionARowFromCatalog(event.target.value); event.target.value = ""; } }}><option value="">Add monthly service...</option>{filteredSectionACatalog.map((item) => <option key={item.id} value={item.id}>{item.label} / {formatCurrency(item.defaultUnitPrice, currencyCode)}</option>)}</select></label></div>
+  {guided && activeSectionARows.some(bandFor) && <p className="rq-plan-help rq-internal-pricing">Internal only · Dec 2026 draft rates. Enter a percentage off the maximum or use the exact minimum. Reopened rows show the effective percentage after rounding. Only net prices appear on customer quotes.</p>}
   <QuoteLineTable label="Monthly service line items" rows={activeSectionARows.map((row, index) => ({
     id: row.id, accessibleName: row.description || `Service ${index + 1}`,
     pricingStatus: <QuotePriceStatusSelect line={row} label={`Service ${index + 1} pricing status`} onChange={(priceStatus) => updateQuote(draft => { const rows = draft.sections.sectionA.mode === "pool" ? draft.sections.sectionA.poolRows : draft.sections.sectionA.perKitRows; const target = rows.find(item => item.id === row.id); if (target) target.priceStatus = priceStatus; return draft; })} />,
     description: <input aria-label={`Service ${index + 1} description`} value={row.description} onChange={(event) => updateActiveSectionARow(row.id, "description", event.target.value)} />,
     quantity: <input aria-label={`Service ${index + 1} quantity`} type="number" min="0" value={row.rowType === "overage" ? "" : row.quantity ?? ""} disabled={row.rowType === "support" || row.rowType === "overage"} onChange={(event) => updateActiveSectionARow(row.id, "quantity", event.target.value)} />,
-    rate: <input aria-label={`Service ${index + 1} rate`} type="number" min="0" step="0.01" value={row.monthlyRate ?? row.unitPrice ?? ""} disabled={row.rowType === "support"} onChange={(event) => updateActiveSectionARow(row.id, "monthlyRate", event.target.value)} />,
-    cadence: row.rowType === "support" ? "Included" : row.rowType === "overage" ? (row.unitLabel?.trim() ? `Per ${row.unitLabel.trim().replace(/^per\s+/i, "")}` : "Usage-based") : <QuoteBillingSelect label={`Service ${index + 1} billing`} billing={getLineBilling(row, "monthly")} cadences={["monthly", "annual"]} onChange={(billing) => updateQuote((draft) => { const rows = draft.sections.sectionA.mode === "pool" ? draft.sections.sectionA.poolRows : draft.sections.sectionA.perKitRows; const target = rows.find((item) => item.id === row.id); if (target) target.billing = billing; return draft; })} />,
+    discount: guided && bandFor(row) ? <InetDiscount band={bandFor(row)!} net={row.monthlyRate ?? 0} label={row.description} change={value => updateActiveSectionARow(row.id, "inetDiscount", value)} /> : null,
+    rate: <input readOnly={Boolean(row.inetRateKey || row.inetFixedKey)} aria-label={`Service ${index + 1} rate`} type="number" min="0" step="0.01" value={row.monthlyRate ?? row.unitPrice ?? ""} disabled={row.rowType === "support"} onChange={(event) => updateActiveSectionARow(row.id, "monthlyRate", event.target.value)} />,
+    cadence: row.inetRateKey || row.inetFixedKey ? "Monthly" : row.rowType === "support" ? "Included" : row.rowType === "overage" ? (row.unitLabel?.trim() ? `Per ${row.unitLabel.trim().replace(/^per\s+/i, "")}` : "Usage-based") : <QuoteBillingSelect label={`Service ${index + 1} billing`} billing={getLineBilling(row, "monthly")} cadences={["monthly", "annual"]} onChange={(billing) => updateQuote((draft) => { const rows = draft.sections.sectionA.mode === "pool" ? draft.sections.sectionA.poolRows : draft.sections.sectionA.perKitRows; const target = rows.find((item) => item.id === row.id); if (target) target.billing = billing; return draft; })} />,
     total: formatQuoteLinePrice(row, row.rowType === "overage" ? "Usage-based" : formatCurrency(row.totalMonthlyRate ?? row.monthlyRate ?? 0, currencyCode), "editor"),
     optional: isOptionalLineItem(row), onOptionalChange: (checked) => updateActiveSectionARow(row.id, "optional", checked),
     actions: <RowActions totalRows={activeSectionARows.length} rowNumber={index + 1} onMoveUp={() => moveActiveSectionARow(row.id, -1)} onMoveDown={() => moveActiveSectionARow(row.id, 1)} onMoveTo={(position) => moveActiveSectionAToPosition(row.id, position)} onDuplicate={() => duplicateActiveSectionARow(row.id)} onRemove={() => removeActiveSectionARow(row.id)} />,
@@ -5057,7 +5074,7 @@ export default function QuotePreview() {
     pricingStatus: <QuotePriceStatusSelect line={row} label={`Hardware ${index + 1} pricing status`} onChange={(priceStatus) => updateQuote(draft => { const target = draft.sections.sectionB.lineItems.find(item => item.id === row.id); if (target) target.priceStatus = priceStatus; return draft; })} />,
     description: <div className="rq-item-name">{row.imageUrl && <img src={row.imageUrl} alt="" width={32} height={32} />}<input aria-label={`Hardware ${index + 1} name`} value={row.itemName} onChange={(event) => updateEquipmentRow(row.id, "itemName", event.target.value)} /></div>,
     quantity: <input aria-label={`Hardware ${index + 1} quantity`} type="number" min="0" value={row.quantity} onChange={(event) => updateEquipmentRow(row.id, "quantity", event.target.value)} />,
-    rate: <input aria-label={`Hardware ${index + 1} unit price`} type="number" min="0" step="0.01" value={row.unitPrice} onChange={(event) => updateEquipmentRow(row.id, "unitPrice", event.target.value)} />,
+    rate: <input aria-label={`Hardware ${index + 1} unit price`} type="number" min="0" step="0.01" readOnly={Boolean(row.inetFixedKey)} value={row.unitPrice} onChange={(event) => updateEquipmentRow(row.id, "unitPrice", event.target.value)} />,
     cadence: <QuoteBillingSelect label={`Hardware ${index + 1} billing`} billing={getLineBilling(row)} cadences={["one_time", "annual"]} onChange={(billing) => updateQuote((draft) => { const target = draft.sections.sectionB.lineItems.find((item) => item.id === row.id); if (target) target.billing = billing; return draft; })} />, total: formatQuoteLinePrice(row, formatCurrency(row.totalPrice, currencyCode), "editor"),
     optional: isOptionalLineItem(row), onOptionalChange: (checked) => updateEquipmentRow(row.id, "optional", checked),
     actions: <RowActions totalRows={quote.sections.sectionB.lineItems.length} rowNumber={index + 1} onMoveUp={() => moveEquipmentRow(row.id, -1)} onMoveDown={() => moveEquipmentRow(row.id, 1)} onMoveTo={(position) => moveEquipmentRowToPosition(row.id, position)} onDuplicate={() => duplicateEquipmentRow(row.id)} onRemove={() => removeEquipmentRow(row.id)} />,
@@ -5114,7 +5131,7 @@ export default function QuotePreview() {
     pricingStatus: <QuotePriceStatusSelect line={row} label={`Field service ${index + 1} pricing status`} onChange={(priceStatus) => updateQuote(draft => { const target = draft.sections.sectionC.lineItems.find(item => item.id === row.id); if (target) target.priceStatus = priceStatus; return draft; })} />,
     description: <input aria-label={`Field service ${index + 1} description`} value={row.description} onChange={(event) => updateServiceRow(row.id, "description", event.target.value)} />,
     quantity: <input aria-label={`Field service ${index + 1} quantity`} type="number" min="0" value={row.quantity} onChange={(event) => updateServiceRow(row.id, "quantity", event.target.value)} />,
-    rate: <input aria-label={`Field service ${index + 1} unit price`} type="number" min="0" step="0.01" value={row.unitPrice} onChange={(event) => updateServiceRow(row.id, "unitPrice", event.target.value)} />,
+    rate: <input aria-label={`Field service ${index + 1} unit price`} type="number" min="0" step="0.01" readOnly={Boolean(row.inetFixedKey)} value={row.unitPrice} onChange={(event) => updateServiceRow(row.id, "unitPrice", event.target.value)} />,
     cadence: <QuoteBillingSelect label={`Field service ${index + 1} billing`} billing={getLineBilling(row)} cadences={["one_time", "annual"]} onChange={(billing) => updateQuote((draft) => { const target = draft.sections.sectionC.lineItems.find((item) => item.id === row.id); if (target) target.billing = billing; return draft; })} />, total: formatQuoteLinePrice(row, formatCurrency(row.totalPrice, currencyCode), "editor"),
     optional: isOptionalLineItem(row), onOptionalChange: (checked) => updateServiceRow(row.id, "optional", checked),
     actions: <RowActions totalRows={quote.sections.sectionC.lineItems.length} rowNumber={index + 1} onMoveUp={() => moveServiceRow(row.id, -1)} onMoveDown={() => moveServiceRow(row.id, 1)} onMoveTo={(position) => moveServiceRowToPosition(row.id, position)} onDuplicate={() => duplicateServiceRow(row.id)} onRemove={() => removeServiceRow(row.id)} />,

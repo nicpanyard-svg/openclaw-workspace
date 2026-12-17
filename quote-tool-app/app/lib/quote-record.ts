@@ -87,6 +87,8 @@ export type QuoteSectionState = {
 };
 
 export type PoolPricingRow = {
+  inetRateKey?: string;
+  inetFixedKey?: string;
   priceStatus?: QuotePriceStatus;
   billing?: QuoteLineBilling;
   id: string;
@@ -104,6 +106,8 @@ export type PoolPricingRow = {
 };
 
 export type PerKitPricingRow = {
+  inetRateKey?: string;
+  inetFixedKey?: string;
   priceStatus?: QuotePriceStatus;
   billing?: QuoteLineBilling;
   id: string;
@@ -121,6 +125,7 @@ export type PerKitPricingRow = {
 };
 
 export type EquipmentPricingRow = {
+  inetFixedKey?: string;
   priceStatus?: QuotePriceStatus;
   billing?: QuoteLineBilling;
   id: string;
@@ -140,6 +145,7 @@ export type EquipmentPricingRow = {
 };
 
 export type ServicePricingRow = {
+  inetFixedKey?: string;
   priceStatus?: QuotePriceStatus;
   lineType?: MajorProjectLineType;
   billing?: QuoteLineBilling;
@@ -243,6 +249,7 @@ export type QuoteMetadata = {
 };
 
 export type QuoteInternalMeta = {
+  playbook?: { code: string; active: number; deployments: number; approval: boolean; rateVersion: string };
   quoteId: string;
   quoteStatus: QuoteStatus;
   internalNotes?: string;

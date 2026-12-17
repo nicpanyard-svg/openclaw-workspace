@@ -364,6 +364,10 @@
 
   .rq-line-table__expansion { grid-area: expand; }
   .rq-line-table__item { grid-area: item; }
+  .rq-line-table[data-discounts="true"] .rq-line-table__row {
+    grid-template-areas: "expand item item" "quantity quantity rate" "discount discount discount" "cadence cadence optional" "actions actions total";
+  }
+  .rq-line-table__discount { grid-area: discount; }
   .rq-line-table__quantity { grid-area: quantity; }
   .rq-line-table__rate { grid-area: rate; }
   .rq-line-table__cadence { grid-area: cadence; }
@@ -474,6 +478,10 @@
 
   .rq-line-table__expansion { grid-area: expand; }
   .rq-line-table__item { grid-area: item; }
+  .rq-line-table[data-discounts="true"] .rq-line-table__row {
+    grid-template-areas: "expand item item" "quantity quantity rate" "discount discount discount" "cadence cadence optional" "actions actions total";
+  }
+  .rq-line-table__discount { grid-area: discount; }
   .rq-line-table__quantity { grid-area: quantity; }
   .rq-line-table__rate { grid-area: rate; }
   .rq-line-table__cadence { grid-area: cadence; }
@@ -510,3 +518,8 @@
 .rq-line-table .rq-line-table__details-row[hidden] {
   display: none;
 }
+
+.rq-line-table[data-discounts="true"] .rq-line-table__col-cadence { width: 122px; }
+.rq-line-table__discount button { display: block; font-size: 12px; text-decoration: underline; color: #175791; }
+.rq-line-table__discount small { display: block; font-variant-numeric: tabular-nums; }
+@media print { .rq-internal-pricing, .rq-line-table__discount { display: none !important; } }

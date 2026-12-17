@@ -1,3 +1,4 @@
+import { topUpBand } from "./inet-playbook";
 import type { PerKitPricingRow, PoolPricingRow, QuoteRecord } from "./quote-record";
 
 export type OverageTerms = {
@@ -21,6 +22,8 @@ export function getOveragePlan(quote: QuoteRecord): "pool" | "blocks" {
 }
 
 export function getOverageDefault(quote: QuoteRecord): { amount: number; basis: string } {
+  const band = topUpBand(quote);
+  if (band && getOveragePlan(quote) === "blocks") return { amount: band.max / 100, basis: "per 50GB block" };
   return getOveragePlan(quote) === "pool"
     ? { amount: 0.55, basis: "per GB" }
     : { amount: 32.5, basis: "per 50GB block" };

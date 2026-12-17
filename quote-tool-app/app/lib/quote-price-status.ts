@@ -1,7 +1,9 @@
+import { rateProblem, playbookProblem } from "./inet-playbook";
 import type { MajorProjectComponent, QuotePriceStatus, QuoteRecord } from "./quote-record";
 import { applyMajorProjectToQuote, buildMajorProjectMetrics, getActiveMajorProjectOption } from "./major-project";
 
 export type QuotePriceSource = {
+  inetRateKey?: string;
   priceStatus?: QuotePriceStatus;
   id?: string;
   label?: string;
@@ -82,6 +84,8 @@ export function hasQuotePriceContent(line: QuotePriceSource) {
 }
 
 export function getQuoteLinePriceProblem(line: QuotePriceSource): string | null {
+  const problem = rateProblem(line);
+  if (problem) return problem;
   const status = getQuoteLinePriceStatus(line);
   const { unit, total, amount, usage } = priceValues(line);
   if ([unit, total].some(value => value != null && !Number.isFinite(value))) return "Enter a valid price.";
@@ -188,6 +192,8 @@ export function getQuotePricingSummary(quote: QuoteRecord) {
     if (b.enabled) b.lineItems.forEach(row => add(row, "Equipment"));
     if (c.enabled) c.lineItems.forEach(row => add(row, "Services"));
   }
+  const review = playbookProblem(quote);
+  if (review) issues.push({id:"playbook", label:"Price review", location:"Line items", optional:false, status:"tbd", kind:"contradiction", message:review});
   const exportErrors = issues.filter(issue => !issue.optional || issue.kind === "contradiction").map(issue => issue.message);
   return {
     requiredUnpricedCount: issues.filter(issue => !issue.optional).length,

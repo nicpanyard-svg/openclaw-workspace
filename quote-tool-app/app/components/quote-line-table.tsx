@@ -11,6 +11,7 @@ export type QuoteLineTableRow = {
   pricingStatus?: ReactNode;
   quantity: ReactNode;
   rate: ReactNode;
+  discount?: ReactNode;
   cadence: ReactNode;
   total: ReactNode;
   optional: boolean;
@@ -59,7 +60,7 @@ function SelectAllCheckbox({
   );
 }
 
-function QuoteLine({ row, selectionEnabled }: { row: QuoteLineTableRow; selectionEnabled: boolean }) {
+function QuoteLine({ row, selectionEnabled, discounts }: { row: QuoteLineTableRow; discounts: boolean; selectionEnabled: boolean }) {
   // The parent's row key keeps expansion with the item when rows reorder.
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
@@ -122,6 +123,10 @@ function QuoteLine({ row, selectionEnabled }: { row: QuoteLineTableRow; selectio
           <span className="rq-line-table__mobile-label" aria-hidden="true">Qty</span>
           <div className="rq-line-table__value">{row.quantity}</div>
         </td>
+        {discounts && <td className="rq-line-table__cell rq-line-table__discount" role="cell">
+          <span className="rq-line-table__mobile-label" aria-hidden="true">Discount %</span>
+          {row.discount ?? "—"}
+        </td>}
         <td className="rq-line-table__cell rq-line-table__rate" role="cell">
           <span className="rq-line-table__mobile-label" aria-hidden="true">Unit price</span>
           <div className="rq-line-table__value">{row.rate}</div>
@@ -162,7 +167,7 @@ function QuoteLine({ row, selectionEnabled }: { row: QuoteLineTableRow; selectio
           role="row"
           hidden={!expanded}
         >
-          <td className="rq-line-table__details-cell" colSpan={selectionEnabled ? 9 : 8} role="cell">
+          <td className="rq-line-table__details-cell" colSpan={(selectionEnabled ? 9 : 8) + Number(discounts)} role="cell">
             <div className="rq-line-table__details">{row.details}</div>
           </td>
         </tr>
@@ -177,6 +182,7 @@ export function QuoteLineTable({
   emptyMessage = "No items added.",
   onSelectAll,
 }: QuoteLineTableProps) {
+  const discounts = rows.some(row => row.discount != null);
   const selectableRows = rows.filter((row) => row.onSelectedChange);
   const selectionEnabled = selectableRows.length > 0 || Boolean(onSelectAll);
   const selectedCount = selectableRows.filter((row) => row.selected).length;
@@ -198,7 +204,7 @@ export function QuoteLineTable({
   return (
     <div className="rq-line-table-container">
       {/* Explicit roles preserve table semantics when mobile CSS changes display. */}
-      <table className="rq-line-table" role="table" data-selection-enabled={selectionEnabled}>
+      <table className="rq-line-table" role="table" data-selection-enabled={selectionEnabled} data-discounts={discounts}>
         <caption className="rq-line-table__caption">
           <span>{label}</span>
           {selectionEnabled && (
@@ -212,6 +218,7 @@ export function QuoteLineTable({
           <col className="rq-line-table__col-expansion" />
           <col />
           <col className="rq-line-table__col-quantity" />
+          {discounts && <col style={{ width: 112 }} />}
           <col className="rq-line-table__col-rate" />
           <col className="rq-line-table__col-cadence" />
           <col className="rq-line-table__col-optional" />
@@ -229,6 +236,7 @@ export function QuoteLineTable({
             <th scope="col" role="columnheader"><span className="rq-line-table__sr-only">Details</span></th>
             <th scope="col" role="columnheader">Item</th>
             <th className="rq-line-table__numeric-heading" scope="col" role="columnheader">Qty</th>
+            {discounts && <th scope="col" role="columnheader">Discount %</th>}
             <th className="rq-line-table__numeric-heading" scope="col" role="columnheader">Unit price</th>
             <th scope="col" role="columnheader">Billing</th>
             <th scope="col" role="columnheader">Optional</th>
@@ -239,10 +247,10 @@ export function QuoteLineTable({
         <tbody role="rowgroup">
           {rows.length === 0 ? (
             <tr className="rq-line-table__empty-row" role="row">
-              <td className="rq-line-table__empty" colSpan={selectionEnabled ? 9 : 8} role="cell">{emptyMessage}</td>
+              <td className="rq-line-table__empty" colSpan={(selectionEnabled ? 9 : 8) + Number(discounts)} role="cell">{emptyMessage}</td>
             </tr>
           ) : (
-            rows.map((row) => <QuoteLine key={row.id} row={row} selectionEnabled={selectionEnabled} />)
+            rows.map((row) => <QuoteLine discounts={discounts} key={row.id} row={row} selectionEnabled={selectionEnabled} />)
           )}
         </tbody>
       </table>

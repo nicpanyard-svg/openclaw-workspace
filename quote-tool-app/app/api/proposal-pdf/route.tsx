@@ -1,3 +1,4 @@
+import { forCustomerPrint } from "@/app/lib/inet-playbook";
 import { missingProcessingRequirements } from "@/app/lib/processing-requirements";
 import { NextResponse } from "next/server";
 import {
@@ -51,8 +52,9 @@ export async function POST(request: Request) {
     if (missingFields.length) return NextResponse.json({ error: "Complete required quote information before creating the quote.", missingFields }, { status: 422 });
 
     const origin = getPdfOrigin(request);
-    const serializedQuote = serializeQuoteRecord(quote);
-    const token = await cacheProposalPdfQuote(quote, proposalId ?? quoteProposalId);
+    const printable = forCustomerPrint(quote);
+    const serializedQuote = serializeQuoteRecord(printable);
+    const token = await cacheProposalPdfQuote(printable, proposalId ?? quoteProposalId);
 
     try {
       const pdf = await renderHtmlPdf(
